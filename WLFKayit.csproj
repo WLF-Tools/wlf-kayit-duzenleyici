@@ -11,7 +11,7 @@
     <AssemblyName>WLF-Kayit-Duzenleyici</AssemblyName>
     <RootNamespace>WLFKayit</RootNamespace>
     <Product>WLF Kayıt Düzenleyici</Product>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
