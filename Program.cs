@@ -28,32 +28,54 @@ namespace WLFKayit
         static readonly byte[] BlobData = { (byte)'"', 4, (byte)'d', (byte)'a', (byte)'t', (byte)'a', (byte)'B' };
         static readonly byte[] CareerKey = Encoding.ASCII.GetBytes(",\"career\":");
 
-        static bool auto;
+        static bool auto, tr;
+        static readonly string LangFile = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WLF-Kayit-Duzenleyici", "dil.txt");
+
+        // Metnin secili dildeki hali. Dil: --dil, sonra son secilen, yoksa sistemin dili (Turkce disi her dil icin Ingilizce).
+        static string S(string turkish, string english) => tr ? turkish : english;
 
         static int Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
-            string src = null, dst = null;
+            string src = null, dst = null, lang = null;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--kaynak" && i + 1 < args.Length) src = args[++i];
                 else if (args[i] == "--hedef" && i + 1 < args.Length) dst = args[++i];
+                else if (args[i] == "--dil" && i + 1 < args.Length) lang = args[++i];
                 else if (args[i] == "--evet") auto = true;
             }
-            Console.WriteLine("WLF Kayıt Düzenleyici");
-            Console.WriteLine("Yabancı oyuncu kuralını kariyerin tüm liglerinde kapatır.");
-            Console.WriteLine();
+            try { lang ??= File.Exists(LangFile) ? File.ReadAllText(LangFile).Trim() : null; } catch { }
+            tr = lang != null ? lang == "tr" : (GetUserDefaultUILanguage() & 0x3ff) == 0x1f; // 0x1f: Turkce
+            Header();
             int code;
             try { code = Run(src, dst); }
             catch (Exception ex)
             {
                 Console.WriteLine();
-                Console.WriteLine("Hata: " + ex.Message);
-                Console.WriteLine("Kayıt değiştirilmedi.");
+                Console.WriteLine(S("Hata: ", "Error: ") + ex.Message);
+                Console.WriteLine(S("Kayıt değiştirilmedi.", "The save was not changed."));
                 code = 1;
             }
             Pause();
             return code;
+        }
+
+        // Windows'un arayuz dili (InvariantGlobalization acikken CultureInfo bunu vermez).
+        [DllImport("kernel32.dll")]
+        static extern ushort GetUserDefaultUILanguage();
+
+        static void Header()
+        {
+            Console.WriteLine(S("WLF Kayıt Düzenleyici", "WLF Save Editor"));
+            Console.WriteLine(S("Yabancı oyuncu kuralını kariyerin tüm liglerinde kapatır.", "Turns off the foreign player rule in every league of your career."));
+            Console.WriteLine();
+        }
+
+        static void SaveLang()
+        {
+            try { Directory.CreateDirectory(Path.GetDirectoryName(LangFile)); File.WriteAllText(LangFile, tr ? "tr" : "en"); } catch { }
         }
 
         static int Run(string src, string dst)
@@ -63,14 +85,15 @@ namespace WLFKayit
 
             if (real && Process.GetProcessesByName("World League Football").Length > 0)
             {
-                Console.WriteLine("Oyun açık. Önce oyunu tamamen kapat, sonra bu aracı tekrar çalıştır.");
+                Console.WriteLine(S("Oyun açık. Önce oyunu tamamen kapat, sonra bu aracı tekrar çalıştır.",
+                                    "The game is running. Close it completely, then run this tool again."));
                 return 2;
             }
 
-            string source = src ?? LatestSave() ?? throw new Exception("Kariyer kaydı bulunamadı.");
+            string source = src ?? LatestSave() ?? throw new Exception(S("Kariyer kaydı bulunamadı.", "No career save found."));
             bool fromCloudFile = IsGzip(source);
-            Console.WriteLine("Kayıt okunuyor: " + source);
-            Console.WriteLine("Kayıt saati: " + File.GetLastWriteTime(source).ToString("dd.MM.yyyy HH:mm"));
+            DateTime savedAt = File.GetLastWriteTime(source);
+            Console.WriteLine(S("Kayıt okunuyor...", "Reading the save..."));
 
             // Kariyer metni ve career.wlf zarfi (oyun surumu, bicim surumu).
             byte[] text; int careerStart, textLen;
@@ -79,7 +102,7 @@ namespace WLFKayit
             {
                 text = Gunzip(source, out textLen);
                 int at = IndexOf(text, Math.Min(textLen, 1 << 16), CareerKey, 0);
-                if (at < 0 || text[0] != (byte)'{') throw new Exception("career.wlf biçimi tanınmadı.");
+                if (at < 0 || text[0] != (byte)'{') throw new Exception(S("career.wlf biçimi tanınmadı.", "career.wlf format not recognised."));
                 envelope = JsonNode.Parse(Encoding.UTF8.GetString(text, 0, at) + "}").AsObject();
                 careerStart = at + CareerKey.Length;
             }
@@ -87,40 +110,61 @@ namespace WLFKayit
             {
                 text = Unescape(ReadBlob(source, out textLen), ref textLen);
                 careerStart = 0;
-                string template = File.Exists(CloudPath) ? CloudPath : throw new Exception("Oyun sürümünü okumak için career.wlf gerekli, bulunamadı.");
+                string template = File.Exists(CloudPath) ? CloudPath
+                    : throw new Exception(S("Oyun sürümünü okumak için career.wlf gerekli, bulunamadı.", "career.wlf is needed to read the game version and was not found."));
                 var t = Gunzip(template, out int tl, 1 << 16);
                 int at = IndexOf(t, tl, CareerKey, 0);
-                if (at < 0) throw new Exception("career.wlf biçimi tanınmadı.");
+                if (at < 0) throw new Exception(S("career.wlf biçimi tanınmadı.", "career.wlf format not recognised."));
                 envelope = JsonNode.Parse(Encoding.UTF8.GetString(t, 0, at) + "}").AsObject();
             }
-            if ((string)envelope["format"] != "wlf-career") throw new Exception("Bu bir kariyer kaydı değil.");
+            if ((string)envelope["format"] != "wlf-career") throw new Exception(S("Bu bir kariyer kaydı değil.", "This is not a career save."));
 
             var keys = RootKeys(text, careerStart, textLen, out int careerEnd,
                 new HashSet<string> { "foreignRules", "foreignListsBack", "schemaVersion", "mode", "userTeamId" });
-            if (careerEnd < 0) throw new Exception("Kayıt eksik ya da bozuk.");
+            if (careerEnd < 0) throw new Exception(S("Kayıt eksik ya da bozuk.", "The save is incomplete or damaged."));
 
             string Val(string k) => keys.TryGetValue(k, out var v) && v.end > v.start ? Encoding.UTF8.GetString(text, v.start, v.end - v.start) : null;
             string mode = Val("mode")?.Trim('"');
             string rules = Val("foreignRules");
-            if (!int.TryParse(Val("schemaVersion"), out int schema)) throw new Exception("Kaydın biçim sürümü okunamadı.");
+            if (!int.TryParse(Val("schemaVersion"), out int schema)) throw new Exception(S("Kaydın biçim sürümü okunamadı.", "Could not read the save's schema version."));
 
-            Console.WriteLine("Oyun modu: " + (mode == "CLASSIC" ? "Klasik" : mode ?? "?"));
+            void Report()
+            {
+                Console.WriteLine(S("Kayıt: ", "Save: ") + source);
+                Console.WriteLine(S("Kayıt saati: ", "Saved at: ") + savedAt.ToString(tr ? "dd.MM.yyyy HH:mm" : "dd/MM/yyyy HH:mm"));
+                Console.WriteLine(S("Oyun modu: ", "Game mode: ") + (mode == "CLASSIC" ? S("Klasik", "Classic") : mode ?? "?"));
+            }
+            Report();
             if (mode != "CLASSIC")
             {
-                Console.WriteLine("Yabancı kuralı yalnız Klasik modda uygulanıyor; bu kariyerde değiştirilecek bir şey yok.");
+                Console.WriteLine(S("Yabancı kuralı yalnız Klasik modda uygulanıyor; bu kariyerde değiştirilecek bir şey yok.",
+                                    "The foreign player rule only applies in Classic mode, so there is nothing to change in this career."));
                 return 0;
             }
             if (rules != "true")
             {
-                Console.WriteLine("Yabancı kuralı bu kariyerde zaten kapalı.");
+                Console.WriteLine(S("Yabancı kuralı bu kariyerde zaten kapalı.", "The foreign player rule is already off in this career."));
                 return 0;
             }
 
-            Console.WriteLine("Yabancı kuralı: AÇIK");
-            Console.WriteLine();
-            Console.WriteLine("Kapatılınca tüm liglerde yabancı sınırı, liste (kadro kaydı) sınırı ve Avrupa kupası");
-            Console.WriteLine("listesi kalkar. Listede olmayan oyuncular oyun açılınca listeye geri alınır.");
-            if (!Ask("Yabancı kuralı kapatılsın mı? (E/H): ")) { Console.WriteLine("Vazgeçildi, kayıt değiştirilmedi."); return 0; }
+            while (true)
+            {
+                Console.WriteLine(S("Yabancı kuralı: AÇIK", "Foreign player rule: ON"));
+                Console.WriteLine();
+                Console.WriteLine(S("Kapatılınca tüm liglerde yabancı sınırı, liste (kadro kaydı) sınırı ve Avrupa kupası\nlistesi kalkar. Listede olmayan oyuncular oyun açılınca listeye geri alınır.",
+                                    "Turning it off removes the foreign player limit, the squad registration list and the\nEuropean cup list in every league. Unregistered players are put back on the list when the game loads."));
+                string a = Ask(S("Yabancı kuralı kapatılsın mı? (E/H, English için L): ", "Turn off the foreign player rule? (Y/N, L for Türkçe): "));
+                if (a == "l")
+                {
+                    tr = !tr; SaveLang();
+                    try { Console.Clear(); } catch (IOException) { Console.WriteLine(); }
+                    Header(); Report();
+                    continue;
+                }
+                if (a == "e" || a == "evet" || a == "y" || a == "yes") break;
+                Console.WriteLine(S("Vazgeçildi, kayıt değiştirilmedi.", "Cancelled, the save was not changed."));
+                return 0;
+            }
 
             // Yeni kariyer metni: degistirilen deger disinda ayni baytlar.
             var (vs, ve) = keys["foreignRules"];
@@ -139,7 +183,7 @@ namespace WLFKayit
             }
 
             Console.WriteLine();
-            Console.WriteLine("Sağlama değeri hesaplanıyor...");
+            Console.WriteLine(S("Sağlama değeri hesaplanıyor...", "Computing the checksum..."));
             string check = Utf16Crc(pieces).ToString("x8");
 
             envelope["schema"] = schema;
@@ -155,10 +199,10 @@ namespace WLFKayit
                 Directory.CreateDirectory(BackupDir);
                 string bak = Path.Combine(BackupDir, "career-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".wlf");
                 File.Copy(CloudPath, bak);
-                Console.WriteLine("Yedek alındı: " + bak);
+                Console.WriteLine(S("Yedek alındı: ", "Backup saved: ") + bak);
             }
 
-            Console.WriteLine("Kayıt yazılıyor...");
+            Console.WriteLine(S("Kayıt yazılıyor...", "Writing the save..."));
             string part = dst + ".duzenleniyor";
             using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write))
             using (var gz = new GZipStream(fs, CompressionLevel.Optimal))
@@ -170,12 +214,12 @@ namespace WLFKayit
             File.Move(part, dst, true);
 
             Console.WriteLine();
-            Console.WriteLine("Tamam. Yabancı kuralı kapatıldı.");
+            Console.WriteLine(S("Tamam. Yabancı kuralı kapatıldı.", "Done. The foreign player rule is now off."));
             if (real)
             {
-                Console.WriteLine("Oyunu açtığında düzenlenmiş kariyer yüklenecek.");
-                Console.WriteLine("Steam bulut kaydı için seçim isterse bu bilgisayardaki kaydı seç.");
-                Console.WriteLine("Geri dönmek için yedeği career.wlf adıyla cloud klasörüne kopyalaman yeterli.");
+                Console.WriteLine(S("Oyunu açtığında düzenlenmiş kariyer yüklenecek.", "The edited career will load when you start the game."));
+                Console.WriteLine(S("Steam bulut kaydı için seçim isterse bu bilgisayardaki kaydı seç.", "If Steam asks about the cloud save, choose the one on this computer."));
+                Console.WriteLine(S("Geri dönmek için yedeği career.wlf adıyla cloud klasörüne kopyalaman yeterli.", "To undo, copy the backup into the cloud folder as career.wlf."));
             }
             return 0;
         }
@@ -229,7 +273,7 @@ namespace WLFKayit
         {
             byte[] all = File.ReadAllBytes(path);
             int at = IndexOf(all, Math.Min(all.Length, 256), BlobData, 0);
-            if (at < 0) throw new Exception("Kayıt biçimi tanınmadı.");
+            if (at < 0) throw new Exception(S("Kayıt biçimi tanınmadı.", "Save format not recognised."));
             int pos = at + BlobData.Length;
             long size = 0;
             for (int shift = 0; ; shift += 7)
@@ -237,9 +281,9 @@ namespace WLFKayit
                 byte b = all[pos++];
                 size |= (long)(b & 0x7f) << shift;
                 if (b < 0x80) break;
-                if (shift > 28) throw new Exception("Kayıt biçimi tanınmadı.");
+                if (shift > 28) throw new Exception(S("Kayıt biçimi tanınmadı.", "Save format not recognised."));
             }
-            if (size <= 0 || pos + size > all.Length) throw new Exception("Kayıt eksik.");
+            if (size <= 0 || pos + size > all.Length) throw new Exception(S("Kayıt eksik.", "The save is incomplete."));
             using var ds = new DeflateStream(new MemoryStream(all, pos, (int)size), CompressionMode.Decompress);
             return ReadAll(ds, out length, int.MaxValue);
         }
@@ -395,19 +439,18 @@ namespace WLFKayit
             return ~crc;
         }
 
-        static bool Ask(string q)
+        static string Ask(string q)
         {
             Console.Write(q);
-            if (auto) { Console.WriteLine("E"); return true; }
-            string a = Console.ReadLine()?.Trim().ToLowerInvariant();
-            return a == "e" || a == "evet";
+            if (auto) { Console.WriteLine("E"); return "e"; }
+            return Console.ReadLine()?.Trim().ToLowerInvariant() ?? "";
         }
 
         static void Pause()
         {
             if (auto) return;
             Console.WriteLine();
-            Console.Write("Kapatmak için Enter'a bas.");
+            Console.Write(S("Kapatmak için Enter'a bas.", "Press Enter to close."));
             Console.ReadLine();
         }
     }

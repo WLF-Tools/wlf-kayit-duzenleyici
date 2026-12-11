@@ -10,6 +10,8 @@ Kural kapanınca kariyerdeki tüm liglerde şunlar kalkar:
 
 Listede olmayan oyuncuları oyun, kayıt açılırken kendisi listeye geri alır. Kural yalnızca Klasik modda uygulandığı için araç World League modundaki kariyerlerde bir şey değiştirmez.
 
+Araç Windows'un diline göre Türkçe ya da İngilizce açılır. Soru ekranında `L` yazarak dili değiştirebilirsin; seçim hatırlanır.
+
 ## Kullanım
 
 1. Oyunu tamamen kapat. Oyun açıkken araç kayda dokunmaz.
@@ -37,6 +39,16 @@ dotnet publish WLFKayit.csproj -c Release -o out -p:PublishSingleFile=true -p:In
 ```
 
 `v*` etiketi gönderildiğinde GitHub Actions exe'yi derleyip taslak bir release açar.
+
+## English
+
+A small tool that turns off the foreign player rule in a World League Football career save. With the rule off, every league in the career drops the foreign player limit, the squad registration list and the European cup list. Players left off the list are put back on it when the game loads the career. The rule only applies in Classic mode.
+
+1. Close the game completely. The tool will not touch the save while the game is running.
+2. Run `WLF-Kayit-Duzenleyici-x.y.z.exe` and answer `Y`. Type `L` at the prompt to switch between English and Turkish.
+3. Start the game. The edited career loads.
+
+The tool backs up the current save to `%APPDATA%\World League Football\WLF-Yedekler\` before writing. To undo, close the game and copy the backup into `%APPDATA%\World League Football\cloud\` as `career.wlf`. If Steam asks about the cloud save, choose the one on this computer.
 
 ## Lisans
 
