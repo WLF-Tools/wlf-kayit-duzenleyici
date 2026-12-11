@@ -1,0 +1,55 @@
+name: Derleme
+
+# Elle çalıştırıldığında sadece derler ve exe'yi "Artifacts" olarak saklar.
+# vX.Y.Z etiketi gönderildiğinde ayrıca taslak bir release açar.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Sürümü oku
+        id: ver
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' WLFKayit.csproj)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "v$VERSION" != "$GITHUB_REF_NAME" ]]; then
+            echo "Etiket $GITHUB_REF_NAME ama WLFKayit.csproj sürümü $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Derle
+        shell: bash
+        run: |
+          dotnet publish WLFKayit.csproj -c Release -o out \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          mkdir -p dist
+          cp out/WLF-Kayit-Duzenleyici.exe "dist/WLF-Kayit-Duzenleyici-${{ steps.ver.outputs.version }}.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wlf-kayit-duzenleyici
+          path: dist/*
+
+      - name: Taslak release aç
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag \
+            --title "WLF Kayıt Düzenleyici ${GITHUB_REF_NAME#v}" \
+            --notes "Bu sürümün notlarını yazıp yayınlayın."
